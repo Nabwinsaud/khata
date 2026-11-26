@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -87,5 +88,74 @@ func TestAPI(t *testing.T) {
 	res, _ = http.Post(ts.URL+"/api/groups/"+g.ID+"/expenses", "application/json", strings.NewReader(`{"amount":120.5}`))
 	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("float amount must be rejected: %d", res.StatusCode)
+	}
+}
+
+func TestBuildVersion(t *testing.T) {
+	withRevision := func(rev string) *debug.BuildInfo {
+		return &debug.BuildInfo{Settings: []debug.BuildSetting{
+			{Key: "vcs", Value: "git"},
+			{Key: "vcs.revision", Value: rev},
+		}}
+	}
+	tests := []struct {
+		name string
+		info *debug.BuildInfo
+		ok   bool
+		want string
+	}{
+		{"full revision is shortened", withRevision("abc1234def5678abc1234def5678abc1234def56"), true, "abc1234"},
+		{"seven chars kept", withRevision("abc1234"), true, "abc1234"},
+		{"short revision kept whole", withRevision("abc12"), true, "abc12"},
+		{"empty revision gives dev", withRevision(""), true, "dev"},
+		{"missing revision gives dev", &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs", Value: "git"}}}, true, "dev"},
+		{"no build info gives dev", nil, false, "dev"},
+		{"nil info with ok gives dev", nil, true, "dev"},
+		{"not ok ignores info", withRevision("abc1234def"), false, "dev"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := buildVersion(tt.info, tt.ok); got != tt.want {
+				t.Fatalf("buildVersion = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	ts, _ := setup(t)
+	res, err := http.Get(ts.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", res.StatusCode, body)
+	}
+	if ct := res.Header.Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("content type = %q, want application/json", ct)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode: %v; body = %s", err, body)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want exactly status and version, got %v", got)
+	}
+	if s, _ := got["status"].(string); s != "ok" {
+		t.Fatalf("status = %v, want ok", got["status"])
+	}
+	if v, _ := got["version"].(string); v == "" {
+		t.Fatalf("version = %v, want non-empty string", got["version"])
+	}
+
+	post, err := http.Post(ts.URL+"/healthz", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post.Body.Close()
+	if post.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want 405", post.StatusCode)
 	}
 }

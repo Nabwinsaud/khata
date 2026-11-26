@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strings"
 
 	"github.com/Nabwinsaud/khata/internal/ledger"
@@ -18,9 +19,10 @@ import (
 var templateFS embed.FS
 
 type Server struct {
-	store *store.Store
-	tmpl  *template.Template
-	log   *slog.Logger
+	store   *store.Store
+	tmpl    *template.Template
+	log     *slog.Logger
+	version string
 }
 
 func New(s *store.Store, log *slog.Logger) *Server {
@@ -42,7 +44,34 @@ func New(s *store.Store, log *slog.Logger) *Server {
 		},
 	}
 	t := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
-	return &Server{store: s, tmpl: t, log: log}
+	info, ok := debug.ReadBuildInfo()
+	return &Server{store: s, tmpl: t, log: log, version: buildVersion(info, ok)}
+}
+
+const (
+	shortRevisionLen = 7
+	devVersion       = "dev"
+)
+
+// buildVersion returns the short git commit the binary was built from, or
+// devVersion when the build carries no VCS stamp (e.g. go run, go test).
+func buildVersion(info *debug.BuildInfo, ok bool) string {
+	if !ok || info == nil {
+		return devVersion
+	}
+	for _, setting := range info.Settings {
+		if setting.Key != "vcs.revision" {
+			continue
+		}
+		if setting.Value == "" {
+			return devVersion
+		}
+		if len(setting.Value) > shortRevisionLen {
+			return setting.Value[:shortRevisionLen]
+		}
+		return setting.Value
+	}
+	return devVersion
 }
 
 func (s *Server) Routes() http.Handler {
@@ -55,6 +84,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/groups", s.apiGroups)
 	mux.HandleFunc("GET /api/groups/{id}", s.apiGroup)
 	mux.HandleFunc("POST /api/groups/{id}/expenses", s.apiAddExpense)
+
+	mux.HandleFunc("GET /healthz", s.healthz)
 	return s.logRequests(mux)
 }
 
@@ -151,6 +182,16 @@ func writeErr(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+type health struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+}
+
+// healthz only reports values fixed at startup, so it has no failure path.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, health{Status: "ok", Version: s.version})
 }
 
 func (s *Server) apiGroups(w http.ResponseWriter, r *http.Request) {
