@@ -32,5 +32,6 @@ internal/web/         handlers + HTML templates (HTMX)
 | GET | `/api/groups` | all groups |
 | GET | `/api/groups/{id}` | group, expenses and balances |
 | POST | `/api/groups/{id}/expenses` | `{"paid_by": "<member id>", "description": "Rent", "amount": "30000.00"}` |
+| GET | `/healthz` | health check: `{"status": "ok", "version": "<commit>"}` |
 
 Amounts go in as strings (`"120.50"`), never as JSON numbers, and come out as integer paisa.
