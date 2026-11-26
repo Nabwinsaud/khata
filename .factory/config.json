@@ -3,15 +3,15 @@
   "tracker": {
     "type": "jira",
     "base_url": "https://arsenalgopher.atlassian.net",
-    "jql": "project = KHATA AND labels = factory AND status = \"To Do\" ORDER BY rank",
+    "jql": "project = KAN AND labels = factory AND issuetype != Epic AND status = \"To Do\" ORDER BY rank",
     "status_map": {
       "in_progress": "In Progress",
       "in_review": "In Review",
-      "blocked": "Blocked",
       "done": "Done"
     },
     "email_env": "JIRA_EMAIL",
-    "token_env": "JIRA_API_TOKEN"
+    "token_env": "JIRA_API_TOKEN",
+    "$comment": "Board columns are To Do / In Progress / In Review / Done. No Blocked column: blocked tickets stay put and get a comment."
   },
   "vcs": {
     "type": "github",
@@ -57,5 +57,7 @@
       "prompt": "reviewers/money-rules.md",
       "model": "sonnet"
     }
-  ]
+  ],
+  "concurrency": 1,
+  "$concurrency": "One ticket at a time for the demo. KAN-4 and KAN-5 both change how expenses are stored, so running them side by side would just make merge conflicts."
 }
