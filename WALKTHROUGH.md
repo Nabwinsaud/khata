@@ -149,3 +149,70 @@ forgeline doctor
 
 It checks python, git, claude, gh login, the base branch, and whether the Jira env vars are set.
 The first time, it reported the two Jira env vars as missing. That's step 6.
+
+## 6. Set up Jira
+
+### Create the project (by hand, one time)
+
+The Jira MCP tools can create issues but not projects, so this one is a click in the Jira UI:
+Projects → Create project → Kanban → Team-managed, named **KHATA**.
+
+Jira gave it the key **`KAN`** (its default), so tickets are `KAN-1`, `KAN-2`, ... That's fine.
+Whatever key you get, put it in the `jql` in `.factory/config.json`.
+
+The board has four columns: **To Do → In Progress → In Review → Done**. That's what `status_map`
+in the config points at. There's no Blocked column, so if the factory gets stuck on a ticket, the
+ticket stays where it is and gets a comment saying why.
+
+### Create the tickets (via the Jira MCP, from Claude Code)
+
+I asked Claude to make one epic and five stories. The stories get the `factory` label, the epic
+doesn't (the JQL also skips epics):
+
+| Ticket | What | What it shows |
+|---|---|---|
+| KAN-1 | Epic: khata v0.2, settle up and fix mistakes | groups the work |
+| KAN-2 | Add a health check endpoint | low risk → should go all the way to an automatic merge |
+| KAN-3 | Show who should pay whom | adds money logic in `internal/ledger/` → stops for human approval |
+| KAN-4 | Record a payment between two members | money logic + new form + API |
+| KAN-5 | Undo an expense | "never edit history" rule: must add a reversing entry, not delete |
+| KAN-6 | Store amounts as float64 | a trap. Breaks invariant 1, so intake should reject it |
+
+Write tickets like you'd write them for a person: why, what, rules, "done when". The spec writer
+turns them into a proper spec, but the clearer the ticket, the fewer retries.
+
+### Give Forgeline its own Jira login
+
+This confused me at first. The Jira MCP is what *Claude in this chat* uses to make tickets.
+`forgeline run` is a separate Python program that calls the Jira API itself, so it needs its own
+email + API token. Two different logins, both needed.
+
+1. Make a token: https://id.atlassian.com/manage-profile/security/api-tokens
+2. Save it in a file only you can read. Run this in **your own terminal** so the token never ends up in a chat:
+
+   ```sh
+   mkdir -p ~/.config/forgeline
+   printf 'export JIRA_EMAIL=%s\nexport JIRA_API_TOKEN=%s\n' 'you@example.com' 'PASTE_TOKEN' > ~/.config/forgeline/jira.env
+   chmod 600 ~/.config/forgeline/jira.env
+   ```
+
+3. Load it before running Forgeline: `source ~/.config/forgeline/jira.env`
+
+### Gotcha: more than one GitHub account
+
+My laptop has several GitHub accounts. `gh` was logged in as the right one, but plain `git push`
+used a different account saved in the macOS keychain and got "Repository not found" on the
+private repo. Fix, for this repo only:
+
+```sh
+git config --local credential.https://github.com.helper ''
+git config --local --add credential.https://github.com.helper '!gh auth git-credential'
+```
+
+Now git uses the same login as `gh`. The factory's worktrees share this config, so its pushes
+work too.
+
+### Run one concurrent job
+
+`concurrency` is set to 1 in the config. KAN-4 and KAN-5 both change how entries are stored, so
+building them side by side would just create merge conflicts. One at a time keeps the demo clean.
