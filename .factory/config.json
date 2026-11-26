@@ -1,0 +1,61 @@
+{
+  "$comment": "Forgeline domain harness for khata. Docs: https://github.com/Nabwinsaud/forgeline/blob/main/docs/configuration.md",
+  "tracker": {
+    "type": "jira",
+    "base_url": "https://arsenalgopher.atlassian.net",
+    "jql": "project = KHATA AND labels = factory AND status = \"To Do\" ORDER BY rank",
+    "status_map": {
+      "in_progress": "In Progress",
+      "in_review": "In Review",
+      "blocked": "Blocked",
+      "done": "Done"
+    },
+    "email_env": "JIRA_EMAIL",
+    "token_env": "JIRA_API_TOKEN"
+  },
+  "vcs": {
+    "type": "github",
+    "repo": "Nabwinsaud/khata",
+    "base_branch": "main",
+    "merge_method": "squash"
+  },
+  "envs": {
+    "dev": {
+      "type": "none",
+      "local_url": "http://127.0.0.1:8080"
+    }
+  },
+  "areas": {
+    "backend": [
+      ""
+    ]
+  },
+  "commands": {
+    "backend_test": "go test -race ./...",
+    "backend_lint": "go vet ./... && gofmt -l .",
+    "run": "go run ./cmd/khata"
+  },
+  "policy": {
+    "auto_merge_max_risk": "low",
+    "protected_paths": [
+      "internal/ledger/**",
+      ".factory/**",
+      ".github/workflows/**",
+      "go.mod"
+    ]
+  },
+  "hooks": {
+    "profile": "standard",
+    "$comment": "minimal | standard | strict \u2014 see docs/hooks.md"
+  },
+  "models": {
+    "$comment": "Optional per-repo overrides, e.g. \"backend-builder\": \"opus\""
+  },
+  "domain_reviewers": [
+    {
+      "name": "money-rules",
+      "prompt": "reviewers/money-rules.md",
+      "model": "sonnet"
+    }
+  ]
+}

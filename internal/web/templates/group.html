@@ -1,0 +1,46 @@
+{{template "head" .Group.Name}}
+<p><a href="/">← all groups</a></p>
+<h1>{{.Group.Name}}</h1>
+<p class="muted">{{range $i, $m := .Group.Members}}{{if $i}}, {{end}}{{$m.Name}}{{end}}</p>
+
+<h2>Add expense</h2>
+<form hx-post="/groups/{{.Group.ID}}/expenses" hx-target="#ledger" hx-swap="outerHTML"
+      hx-on::after-request="if(event.detail.successful) this.reset()">
+  <label>What <input name="description" placeholder="Groceries" required maxlength="120"></label>
+  <label>Amount (Rs) <input name="amount" inputmode="decimal" placeholder="1250.50" required size="10"></label>
+  <label>Paid by
+    <select name="paid_by">{{range .Group.Members}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+  </label>
+  <button>Add</button>
+</form>
+<p class="muted">Split equally between everyone in the group.</p>
+
+{{template "ledger" .}}
+{{template "foot"}}
+
+{{define "ledger"}}
+<section id="ledger">
+  {{with .Error}}<p class="error">{{.}}</p>{{end}}
+  <h2>Balances</h2>
+  <table>
+    {{range .Sheet}}
+    <tr>
+      <td>{{.Member.Name}}</td>
+      <td class="num {{if neg .Amount}}owes{{else if .Amount}}owed{{end}}">
+        {{if neg .Amount}}owes {{abs .Amount}}{{else if .Amount}}gets back {{.Amount}}{{else}}settled{{end}}
+      </td>
+    </tr>
+    {{end}}
+  </table>
+
+  <h2>Expenses</h2>
+  {{if .Expenses}}
+  <table>
+    <tr><th>What</th><th>Paid by</th><th class="num">Amount</th></tr>
+    {{range .Expenses}}
+    <tr><td>{{.Description}}</td><td>{{name $.Group .PaidBy}}</td><td class="num">{{.Amount}}</td></tr>
+    {{end}}
+  </table>
+  {{else}}<p class="muted">No expenses yet.</p>{{end}}
+</section>
+{{end}}

@@ -1,0 +1,25 @@
+{{template "head" "Groups"}}
+<h1>khata</h1>
+<p class="muted">Split shared costs with flatmates and travel buddies. Amounts in NPR.</p>
+
+<h2>New group</h2>
+<form hx-post="/groups" hx-target="#groups" hx-swap="outerHTML" hx-on::after-request="if(event.detail.successful) this.reset()">
+  <label>Name <input name="name" placeholder="Baneshwor flat" required></label>
+  <label>Members (comma separated) <input name="members" placeholder="Asha, Bikash, Chandra" required size="28"></label>
+  <button>Create</button>
+</form>
+
+{{template "groups" .}}
+{{template "foot"}}
+
+{{define "groups"}}
+<section id="groups">
+  {{with .Error}}<p class="error">{{.}}</p>{{end}}
+  <h2>Your groups</h2>
+  {{if .Groups}}
+  <ul class="groups">
+    {{range .Groups}}<li><a href="/groups/{{.ID}}">{{.Name}}</a> <span class="muted">· {{len .Members}} members</span></li>{{end}}
+  </ul>
+  {{else}}<p class="muted">No groups yet.</p>{{end}}
+</section>
+{{end}}
