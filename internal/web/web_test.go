@@ -285,10 +285,30 @@ func TestAddExpense_InvalidKeepsTotal(t *testing.T) {
 			if res.StatusCode != http.StatusUnprocessableEntity {
 				t.Fatalf("status = %d, want 422", res.StatusCode)
 			}
-			if got := text(ledgerSection(t, string(body))); !strings.Contains(got, "Total spent: Rs 500.00") {
+			ledgerHTML := ledgerSection(t, string(body))
+			if got := text(ledgerHTML); !strings.Contains(got, "Total spent: Rs 500.00") {
 				t.Fatalf("total changed or missing; text = %s", got)
 			}
+			if !strings.Contains(ledgerHTML, `<p class="error" role="alert">`) {
+				t.Fatalf("error line must be announced with role=alert; ledger = %s", ledgerHTML)
+			}
 		})
+	}
+}
+
+// htmx 2 does not swap 4xx responses by default, so the page must opt in for
+// 422 or the error fragment (and the total next to it) never reaches the user.
+func TestGroupPage_Swaps422Fragments(t *testing.T) {
+	ts, st := setup(t)
+	g, _ := st.CreateGroup("Trip", []string{"Asha", "Bikash"})
+	status, body := getBody(t, ts.URL+"/groups/"+g.ID)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", status)
+	}
+	for _, want := range []string{"htmx:beforeSwap", "status === 422", "shouldSwap = true"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("group page missing 422 swap hook %q", want)
+		}
 	}
 }
 

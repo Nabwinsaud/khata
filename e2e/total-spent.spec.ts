@@ -49,7 +49,14 @@ test('AC5: invalid expense gets a 422 fragment with the unchanged total, page to
   expect(body).toContain('Total spent:');
   expect(body).toContain('Rs 500.00');
 
-  await expect(page.getByText('Total spent: Rs 500.00')).toBeVisible();
+  // The 422 fragment must actually be swapped in: the error is visible inside
+  // #ledger, the total next to it is unchanged, and the rejected input is kept.
+  const ledger = page.locator('#ledger');
+  await expect(ledger.getByRole('alert')).toBeVisible();
+  await expect(ledger.locator('p.error')).not.toBeEmpty();
+  await expect(ledger.getByText('Total spent: Rs 500.00')).toBeVisible();
+  await expect(page.getByLabel('What')).toHaveValue('Bad');
+  await expect(page.getByLabel('Amount (Rs)')).toHaveValue('-5');
 });
 
 test('AC3: large totals use the standard amount format', async ({ page }) => {

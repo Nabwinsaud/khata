@@ -20,7 +20,7 @@
 
 {{define "ledger"}}
 <section id="ledger">
-  {{with .Error}}<p class="error">{{.}}</p>{{end}}
+  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
   <p class="total">Total spent: <strong class="num">{{.Total}}</strong></p>
   <h2>Balances</h2>
   <table>
