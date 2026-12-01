@@ -102,6 +102,7 @@ type groupView struct {
 	Group    ledger.Group
 	Expenses []ledger.Expense
 	Sheet    []ledger.Line
+	Total    ledger.Paisa
 	Error    string
 }
 
@@ -137,7 +138,7 @@ func (s *Server) view(id string) (groupView, error) {
 	if err != nil {
 		return groupView{}, err
 	}
-	return groupView{Group: g, Expenses: es, Sheet: ledger.Sheet(g, es)}, nil
+	return groupView{Group: g, Expenses: es, Sheet: ledger.Sheet(g, es), Total: ledger.Total(es)}, nil
 }
 
 func (s *Server) groupPage(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +205,12 @@ func (s *Server) apiGroup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"group": v.Group, "expenses": v.Expenses, "balances": v.Sheet})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"group":       v.Group,
+		"expenses":    v.Expenses,
+		"balances":    v.Sheet,
+		"total_spent": v.Total.Decimal(),
+	})
 }
 
 func (s *Server) apiAddExpense(w http.ResponseWriter, r *http.Request) {

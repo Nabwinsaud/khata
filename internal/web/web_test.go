@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Nabwinsaud/khata/internal/ledger"
 	"github.com/Nabwinsaud/khata/internal/store"
 )
 
@@ -157,5 +158,201 @@ func TestHealthz(t *testing.T) {
 	post.Body.Close()
 	if post.StatusCode != http.StatusMethodNotAllowed {
 		t.Fatalf("POST status = %d, want 405", post.StatusCode)
+	}
+}
+
+// mustAddExpense records an expense directly in the store, bypassing HTTP.
+func mustAddExpense(t *testing.T, st *store.Store, groupID, payerID, amount string) {
+	t.Helper()
+	p, err := ledger.ParseNPR(amount)
+	if err != nil {
+		t.Fatalf("ParseNPR(%q): %v", amount, err)
+	}
+	if _, err := st.AddExpense(groupID, payerID, "Test", p); err != nil {
+		t.Fatalf("AddExpense: %v", err)
+	}
+}
+
+// text strips tags and collapses whitespace so tests match rendered text, not markup.
+func text(html string) string {
+	var b strings.Builder
+	inTag := false
+	for _, r := range html {
+		switch {
+		case r == '<':
+			inTag = true
+		case r == '>':
+			inTag = false
+			b.WriteRune(' ')
+		case !inTag:
+			b.WriteRune(r)
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+func getBody(t *testing.T, u string) (int, string) {
+	t.Helper()
+	res, err := http.Get(u)
+	if err != nil {
+		t.Fatalf("GET %s: %v", u, err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(body)
+}
+
+func TestGroupPage_ShowsTotalSpent(t *testing.T) {
+	tests := []struct {
+		name    string
+		amounts []string
+		want    string
+	}{
+		{"no expenses", nil, "Total spent: Rs 0.00"},
+		{"two expenses", []string{"500.00", "750.50"}, "Total spent: Rs 1,250.50"},
+		{"large total uses Paisa.String grouping", []string{"1000000.00", "234567.89"}, "Total spent: Rs 1,234,567.89"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts, st := setup(t)
+			g, _ := st.CreateGroup("Flat", []string{"Asha", "Bikash"})
+			for _, a := range tt.amounts {
+				mustAddExpense(t, st, g.ID, g.Members[0].ID, a)
+			}
+			status, body := getBody(t, ts.URL+"/groups/"+g.ID)
+			if status != http.StatusOK || !strings.Contains(text(body), tt.want) {
+				t.Fatalf("status = %d, want 200 and %q; text = %s", status, tt.want, text(body))
+			}
+		})
+	}
+}
+
+// ledgerSection returns the <section id="ledger"> element of a fragment.
+func ledgerSection(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `<section id="ledger">`)
+	end := strings.LastIndex(body, "</section>")
+	if start < 0 || end < start {
+		t.Fatalf("no ledger section in %s", body)
+	}
+	return body[start:end]
+}
+
+func TestAddExpense_FragmentUpdatesTotal(t *testing.T) {
+	ts, st := setup(t)
+	g, _ := st.CreateGroup("Trip", []string{"Asha", "Bikash"})
+	mustAddExpense(t, st, g.ID, g.Members[0].ID, "500.00")
+	res, err := http.PostForm(ts.URL+"/groups/"+g.ID+"/expenses", url.Values{
+		"description": {"Jeep"}, "amount": {"750.50"}, "paid_by": {g.Members[1].ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	s := string(body)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", res.StatusCode, s)
+	}
+	if strings.Contains(s, "<html") {
+		t.Fatal("HTMX endpoint must return a fragment, not a full page")
+	}
+	if got := text(ledgerSection(t, s)); !strings.Contains(got, "Total spent: Rs 1,250.50") {
+		t.Fatalf("ledger section missing updated total; text = %s", got)
+	}
+}
+
+func TestAddExpense_InvalidKeepsTotal(t *testing.T) {
+	tests := []struct {
+		name   string
+		amount string
+		payer  func(g ledger.Group) string
+	}{
+		{"negative amount", "-5", func(g ledger.Group) string { return g.Members[0].ID }},
+		{"unknown payer", "100", func(ledger.Group) string { return "nobody" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts, st := setup(t)
+			g, _ := st.CreateGroup("Trip", []string{"Asha", "Bikash"})
+			mustAddExpense(t, st, g.ID, g.Members[0].ID, "500.00")
+			res, err := http.PostForm(ts.URL+"/groups/"+g.ID+"/expenses", url.Values{
+				"description": {"Bad"}, "amount": {tt.amount}, "paid_by": {tt.payer(g)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			body, _ := io.ReadAll(res.Body)
+			if res.StatusCode != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422", res.StatusCode)
+			}
+			if got := text(ledgerSection(t, string(body))); !strings.Contains(got, "Total spent: Rs 500.00") {
+				t.Fatalf("total changed or missing; text = %s", got)
+			}
+		})
+	}
+}
+
+func TestAPIGroup_TotalSpent(t *testing.T) {
+	tests := []struct {
+		name    string
+		amounts []string
+		want    string
+	}{
+		{"no expenses", nil, "0.00"},
+		{"two expenses", []string{"500.00", "750.50"}, "1250.50"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts, st := setup(t)
+			g, _ := st.CreateGroup("Flat", []string{"Asha", "Bikash"})
+			for _, a := range tt.amounts {
+				mustAddExpense(t, st, g.ID, g.Members[0].ID, a)
+			}
+			status, body := getBody(t, ts.URL+"/api/groups/"+g.ID)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body = %s", status, body)
+			}
+			var out map[string]any
+			if err := json.Unmarshal([]byte(body), &out); err != nil {
+				t.Fatalf("decode: %v; body = %s", err, body)
+			}
+			got, ok := out["total_spent"].(string)
+			if !ok || got != tt.want {
+				t.Fatalf("total_spent = %#v (%T), want string %q", out["total_spent"], out["total_spent"], tt.want)
+			}
+			for _, k := range []string{"group", "expenses", "balances"} {
+				if _, ok := out[k]; !ok {
+					t.Fatalf("missing existing key %q; body = %s", k, body)
+				}
+			}
+		})
+	}
+}
+
+func TestAPIGroup_NotFound(t *testing.T) {
+	ts, _ := setup(t)
+	status, body := getBody(t, ts.URL+"/api/groups/missing")
+	if status != http.StatusNotFound || !strings.Contains(body, `"error"`) {
+		t.Fatalf("status = %d, want 404 with error body; body = %s", status, body)
+	}
+}
+
+func TestTotalSpent_ScopedToGroup(t *testing.T) {
+	ts, st := setup(t)
+	a, _ := st.CreateGroup("Flat", []string{"Asha", "Bikash"})
+	b, _ := st.CreateGroup("Trip", []string{"Chandra", "Bikash"})
+	mustAddExpense(t, st, a.ID, a.Members[0].ID, "500.00")
+	mustAddExpense(t, st, b.ID, b.Members[0].ID, "999.99")
+	mustAddExpense(t, st, b.ID, b.Members[1].ID, "1.01")
+
+	if _, body := getBody(t, ts.URL+"/groups/"+a.ID); !strings.Contains(text(body), "Total spent: Rs 500.00") {
+		t.Fatalf("group A page: text = %s", text(body))
+	}
+	if _, body := getBody(t, ts.URL+"/groups/"+b.ID); !strings.Contains(text(body), "Total spent: Rs 1,001.00") {
+		t.Fatalf("group B page: text = %s", text(body))
+	}
+	_, body := getBody(t, ts.URL+"/api/groups/"+a.ID)
+	if !strings.Contains(body, `"total_spent":"500.00"`) {
+		t.Fatalf("group A API: body = %s", body)
 	}
 }
