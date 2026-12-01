@@ -151,8 +151,10 @@
       "id": "merge",
       "kind": "script",
       "run": "merge",
+      "max_attempts": 3,
       "on": {
         "pass": "deploy_dev",
+        "changes_requested": "build",
         "fail": "blocked",
         "needs_human": "awaiting_human"
       }
