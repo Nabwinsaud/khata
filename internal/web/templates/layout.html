@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.}} · khata</title>
 <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
+<script>
+  // htmx 2 does not swap 4xx responses. Validation failures (422) return the
+  // ledger fragment with the error, so swap them in. isError stays true so the
+  // form's after-request reset does not clear the rejected input.
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    if (e.detail.xhr.status === 422) { e.detail.shouldSwap = true; }
+  });
+</script>
 <style>
   :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e5e5ea; --bg:#fafaf7; --owed:#1f7a4d; --owes:#b3261e; }
   * { box-sizing: border-box; }

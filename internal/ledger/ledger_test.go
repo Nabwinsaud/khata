@@ -102,3 +102,82 @@ func TestBalancesSimple(t *testing.T) {
 		t.Fatalf("got %v", bal)
 	}
 }
+
+func TestTotal(t *testing.T) {
+	tests := []struct {
+		name     string
+		expenses []Expense
+		want     Paisa
+	}{
+		{"nil", nil, 0},
+		{"empty", []Expense{}, 0},
+		{"one expense", []Expense{{Amount: 50000}}, 50000},
+		{"several expenses", []Expense{{Amount: 50000}, {Amount: 75050}}, 125050},
+		{"odd paisa", []Expense{{Amount: 1}, {Amount: 99}, {Amount: 50050}}, 50150},
+		{"max amounts", []Expense{{Amount: MaxAmount}, {Amount: 23456789}}, 123456789},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Total(tt.expenses); got != tt.want {
+				t.Fatalf("Total() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTotal_EqualsSumOfAmounts(t *testing.T) {
+	for n := 0; n <= 50; n++ {
+		expenses := make([]Expense, n)
+		var want Paisa
+		for i := range expenses {
+			// Index-derived amounts spread across 1..MaxAmount, deterministic.
+			amt := Paisa((int64(i)*7919+int64(n)*104729)%int64(MaxAmount)) + 1
+			expenses[i] = Expense{Amount: amt}
+			want += amt
+		}
+		if got := Total(expenses); got != want {
+			t.Fatalf("n=%d: Total() = %d, want %d", n, got, want)
+		}
+	}
+}
+
+func TestPaisa_Decimal(t *testing.T) {
+	tests := []struct {
+		in   Paisa
+		want string
+	}{
+		{0, "0.00"},
+		{5, "0.05"},
+		{100, "1.00"},
+		{12050, "120.50"},
+		{125050, "1250.50"},
+		{123456789, "1234567.89"},
+		{MaxAmount, "1000000.00"},
+		{-12050, "-120.50"},
+		{-5, "-0.05"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := tt.in.Decimal(); got != tt.want {
+				t.Fatalf("Paisa(%d).Decimal() = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPaisa_Decimal_RoundTripsThroughParseNPR(t *testing.T) {
+	check := func(p Paisa) {
+		t.Helper()
+		got, err := ParseNPR(p.Decimal())
+		if err != nil || got != p {
+			t.Fatalf("ParseNPR(%q) = %d, %v; want %d", p.Decimal(), got, err, p)
+		}
+	}
+	for p := Paisa(1); p <= 10000; p++ {
+		check(p)
+	}
+	for p := Paisa(10001); p <= MaxAmount; p += 9973 {
+		check(p)
+	}
+	check(MaxAmount)
+}

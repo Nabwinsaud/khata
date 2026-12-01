@@ -70,6 +70,18 @@ func (p Paisa) String() string {
 	return fmt.Sprintf("%sRs %s.%02d", sign, groupThousands(int64(p/100)), int64(p%100))
 }
 
+// Decimal renders paisa as plain rupees for machine output, e.g. "1250.50": no "Rs",
+// no grouping, always 2 decimals. Integer arithmetic only, so it round-trips through
+// ParseNPR exactly.
+func (p Paisa) Decimal() string {
+	sign := ""
+	if p < 0 {
+		sign = "-"
+		p = -p
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, int64(p/100), int64(p%100))
+}
+
 func groupThousands(n int64) string {
 	s := strconv.FormatInt(n, 10)
 	for i := len(s) - 3; i > 0; i -= 3 {
@@ -158,6 +170,17 @@ func Balances(members []Member, expenses []Expense) map[string]Paisa {
 		}
 	}
 	return bal
+}
+
+// Total returns the sum of recorded expense amounts in the given slice; the caller
+// scopes the slice to one group. It is 0 for an empty or nil slice. With amounts
+// capped at MaxAmount, int64 would need ~9e10 expenses to overflow, so no guard.
+func Total(expenses []Expense) Paisa {
+	var sum Paisa
+	for _, e := range expenses {
+		sum += e.Amount
+	}
+	return sum
 }
 
 // Line is one row of a balance sheet, ready for display.
